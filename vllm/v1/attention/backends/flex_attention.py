@@ -996,8 +996,7 @@ class FlexAttentionImpl(AttentionImpl):
             return
 
         hs = self.head_size
-        key_cache = kv_cache[..., :hs]
-        value_cache = kv_cache[..., hs:]
+        key_cache, value_cache = kv_cache.split(hs, dim=-1)
         torch.ops._C_cache_ops.reshape_and_cache_flash(
             key,
             value,
@@ -1103,8 +1102,7 @@ class FlexAttentionImpl(AttentionImpl):
         else:
             assert self.attn_type == AttentionType.DECODER
             hs = self.head_size
-            key_cache = kv_cache[..., :hs]
-            value_cache = kv_cache[..., hs:]
+            key_cache, value_cache = kv_cache.split(hs, dim=-1)
 
             # Flatten (num_blocks, block_size) into a single token dim
             key_cache = key_cache.reshape(-1, self.num_kv_heads, self.head_size)

@@ -707,8 +707,7 @@ class FlashAttentionImpl(AttentionImpl):
         # For decoder and cross-attention, split K/V from the content dim.
         # Shape is (B, N, H, C) where C = head_size_k + head_size_v.
         hs = self.head_size
-        key_cache = kv_cache[..., :hs]
-        value_cache = kv_cache[..., hs:]
+        key_cache, value_cache = kv_cache.split(hs, dim=-1)
         # Fix degenerate strides on size-1 dims (e.g. num_kv_heads=1 with TP).
         # FA3/4 on H100+ uses TMA, which requires ≥16-byte stride alignment.
         # See vllm.utils.torch_utils.canonicalize_singleton_dim_strides.
@@ -843,8 +842,7 @@ class FlashAttentionImpl(AttentionImpl):
         # Scatter write into the KV cache using slot_mapping indices.
         # No TMA kernel is invoked here, so stride canonicalization is not needed.
         hs = self.head_size
-        key_cache = kv_cache[..., :hs]
-        value_cache = kv_cache[..., hs:]
+        key_cache, value_cache = kv_cache.split(hs, dim=-1)
 
         # Reshape the input keys and values and store them in the cache.
         # Skip this if sharing KV cache with an earlier attention layer.

@@ -322,8 +322,7 @@ class CPUAttentionBackendImpl(AttentionImpl):
 
         # For decoder and cross-attention, split K/V from the content dim.
         hs = self.head_size
-        key_cache = kv_cache[..., :hs]
-        value_cache = kv_cache[..., hs:]
+        key_cache, value_cache = kv_cache.split(hs, dim=-1)
 
         # key and value may be None in the case of cross attention. They are
         # calculated once based on the output from the encoder and then cached

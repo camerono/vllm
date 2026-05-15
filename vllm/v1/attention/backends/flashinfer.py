@@ -1463,10 +1463,7 @@ class FlashInferImpl(AttentionImpl):
         # Split K/V from the packed content dim via narrow — zero-copy views.
         # FlashInfer accepts non-contiguous K/V tensors through its tuple API.
         hs = self.head_size
-        kv_cache_tuple = (
-            kv_cache_permute[..., :hs],
-            kv_cache_permute[..., hs:],
-        )
+        kv_cache_tuple = kv_cache_permute.split(hs, dim=-1)
 
         # For NVFP4, the kv_cache last dim is full_dim (data + scale packed).
         # Split into correctly-strided data and scale views.
@@ -1799,8 +1796,7 @@ class FlashInferImpl(AttentionImpl):
             # op uses the slot_mapping's shape to determine the number of
             # actual tokens.
             hs = self.head_size
-            k_cache = kv_cache[..., :hs]
-            v_cache = kv_cache[..., hs:]
+            k_cache, v_cache = kv_cache.split(hs, dim=-1)
             torch.ops._C_cache_ops.reshape_and_cache_flash(
                 key,
                 value,
