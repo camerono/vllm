@@ -228,25 +228,27 @@ def reshape_kv_cache(
     raw: torch.Tensor,
     spec: KVCacheSpec,
     num_blocks: int,
-    num_layers: int,
+    num_layer_slots: int,
     layout: KVCacheLayout,
 ) -> list[torch.Tensor]:
-    """View a flat buffer as 5D ``[L, B, H, N, C]`` and return per-layer views.
+    """View a flat buffer as 5D ``[L, B, H, N, C]`` and return per-slot views.
 
     For ``AttentionSpec``, the raw int8 buffer is reinterpreted as
     ``spec.dtype``, viewed with the full 5D physical layout from
     ``layout.stride_order``, then permuted back to the logical
-    ``[L, B, H, N, C]`` shape.  ``result[i]`` gives layer *i*'s 4D view.
+    ``[L, B, H, N, C]`` shape.  ``result[i]`` gives slot *i*'s 4D view.
 
     For non-attention specs (e.g. ``MambaSpec``), returns the raw buffer
     for each layer slot — the backend is responsible for interpreting it.
     """
     if not isinstance(spec, AttentionSpec):
-        layer_size = raw.numel() // num_layers
-        return [raw[i * layer_size : (i + 1) * layer_size] for i in range(num_layers)]
+        slot_size = raw.numel() // num_layer_slots
+        return [
+            raw[i * slot_size : (i + 1) * slot_size] for i in range(num_layer_slots)
+        ]
 
     logical_4d = compute_kv_cache_shape(spec, num_blocks, spec.storage_block_size)
-    logical_5d = (num_layers, *logical_4d)
+    logical_5d = (num_layer_slots, *logical_4d)
     stride_order = layout.stride_order
     physical_5d = tuple(logical_5d[i] for i in stride_order)
     inv_order = [stride_order.index(i) for i in range(5)]
@@ -263,7 +265,7 @@ def reshape_kv_cache(
     cache_logical = cache.permute(*inv_order)
 
     views: list[torch.Tensor] = []
-    for i in range(num_layers):
+    for i in range(num_layer_slots):
         v = cache_logical[i]
         if spec.num_heads == 1:
             v = v.squeeze(-2)
@@ -274,39 +276,39 @@ def reshape_kv_cache(
 def allocate_kv_cache(
     spec: AttentionSpec,
     num_blocks: int,
-    num_layers: int,
+    num_layer_slots: int,
     layout: KVCacheLayout,
     device: torch.device | str = "cuda",
     dtype: torch.dtype | None = None,
     block_size: int | None = None,
 ) -> list[torch.Tensor]:
-    """Allocate KV cache for a uniform group and return per-layer views.
+    """Allocate KV cache for a uniform group and return per-slot views.
 
     Allocates a single contiguous tensor and uses :func:`reshape_kv_cache`
-    to produce per-layer 4D logical views whose physical layout is
+    to produce per-slot 4D logical views whose physical layout is
     determined by ``layout.stride_order``.
 
     Args:
         spec: KV cache spec (shared by all layers in the group).
-        num_blocks: Number of cache blocks per layer.
-        num_layers: Number of layers in the group.
+        num_blocks: Number of cache blocks per layer slot.
+        num_layer_slots: Number of layer slots in the group.
         layout: Physical KV cache layout.
         device: Target device.
         dtype: Override dtype (defaults to ``spec.dtype``).
         block_size: Override block size for shape computation.
 
     Returns:
-        List of ``num_layers`` per-layer tensors, each with logical
+        List of ``num_layer_slots`` per-slot tensors, each with logical
         shape ``(B, H, N, C)`` and strides matching the chosen layout.
     """
     if dtype is None:
         dtype = spec.dtype
 
     logical_4d = compute_kv_cache_shape(spec, num_blocks, block_size)
-    total_elements = prod(logical_4d) * num_layers
+    total_elements = prod(logical_4d) * num_layer_slots
     buf = torch.zeros(total_elements, device=device, dtype=dtype)
     raw = buf.view(torch.int8)
-    return reshape_kv_cache(raw, spec, num_blocks, num_layers, layout)
+    return reshape_kv_cache(raw, spec, num_blocks, num_layer_slots, layout)
 
 
 # ---------------------------------------------------------------------------

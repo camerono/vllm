@@ -343,7 +343,7 @@ def _create_kv_cache(
     return allocate_kv_cache(
         spec=spec,
         num_blocks=max_num_blocks,
-        num_layers=config.num_layers,
+        num_layer_slots=config.num_layers,
         layout=resolve_kv_cache_layout(),
         device=device,
         dtype=cache_dtype,
