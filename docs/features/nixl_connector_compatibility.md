@@ -59,7 +59,7 @@ th:not(:first-child) {
 
 <sup>1</sup> P and D instances must use the same speculation configuration.
 
-<sup>2</sup> Cross-layer contiguity is now achieved automatically via the KV cache layout stride order (e.g. BLNHC). No extra configuration needed.
+<sup>2</sup> Cross-layer contiguity is achieved by using a `BLNHC` or `BHLNC` layout (set via `VLLM_KV_CACHE_LAYOUT` or `--enable-cross-layers`).
 
 <sup>3</sup> Supported only when HMA is **not** required (i.e., non-hybrid models). Block IDs are remapped automatically. Only P block size < D block size is supported.
 
