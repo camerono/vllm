@@ -16,6 +16,7 @@ from vllm.logger import init_logger
 from vllm.model_executor.layers.attention_layer_base import AttentionLayerBase
 from vllm.platforms import current_platform
 from vllm.v1.attention.backend import AttentionBackend
+from vllm.v1.attention.backends.utils import resolve_kv_cache_layout
 from vllm.v1.kv_cache_interface import MambaSpec
 from vllm.v1.outputs import KVConnectorOutput, ModelRunnerOutput
 
@@ -408,10 +409,10 @@ class TransferTopology:
 
         self._engines: dict[EngineId, EngineTransferInfo] = {}
 
-        # With the new packed layout (B, N, H, 2D) K/V are interleaved
-        # in the last dim, not stored as separate sequential halves within
-        # a page.  Transfers must move entire pages atomically.
-        self._is_kv_layout_blocks_first = False
+        # Cross-layer layouts (BHLNC, BLNHC) have B outermost, so all
+        # layers for a block are contiguous — transfers can coalesce
+        # multiple layers into one operation.
+        self._is_kv_layout_blocks_first = not resolve_kv_cache_layout().is_layer_compact
 
     # ============================================================
     # Engine registration
