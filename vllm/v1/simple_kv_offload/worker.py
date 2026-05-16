@@ -80,15 +80,8 @@ class SimpleCPUOffloadWorker:
             logger.warning("No KV caches to offload.")
             return
 
-        # Resolve each entry to a representative tensor for storage
-        # deduplication. For attention layers the value is already a tensor;
-        # for Mamba layers it is a list of tensors that all share the same
-        # underlying raw storage, so we take the first one.
-        def _repr_tensor(v: torch.Tensor | list[torch.Tensor]) -> torch.Tensor:
-            assert isinstance(v, torch.Tensor | list)
-            return v if isinstance(v, torch.Tensor) else v[0]
-
-        any_tensor = _repr_tensor(next(iter(kv_caches.values())))
+        any_tensor = next(iter(kv_caches.values()))
+        assert isinstance(any_tensor, torch.Tensor)
         self.device = any_tensor.device
 
         assert self.kv_cache_config is not None
@@ -97,7 +90,8 @@ class SimpleCPUOffloadWorker:
         # Deduplicate: multiple layers may share the same backing storage.
         seen_ptrs: dict[int, tuple[str, torch.Tensor]] = {}
         for name, value in kv_caches.items():
-            tensor = _repr_tensor(value)
+            assert isinstance(value, torch.Tensor)
+            tensor = value
             ptr = tensor.untyped_storage().data_ptr()
             if ptr not in seen_ptrs:
                 seen_ptrs[ptr] = (name, tensor)
