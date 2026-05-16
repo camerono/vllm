@@ -230,6 +230,7 @@ def reshape_kv_cache(
     num_blocks: int,
     num_layer_slots: int,
     layout: KVCacheLayout,
+    block_size: int | None = None,
 ) -> list[torch.Tensor]:
     """View a flat buffer as 5D ``[L, B, H, N, C]`` and return per-slot views.
 
@@ -247,7 +248,7 @@ def reshape_kv_cache(
             raw[i * slot_size : (i + 1) * slot_size] for i in range(num_layer_slots)
         ]
 
-    logical_4d = compute_kv_cache_shape(spec, num_blocks, spec.storage_block_size)
+    logical_4d = compute_kv_cache_shape(spec, num_blocks, block_size)
     logical_5d = (num_layer_slots, *logical_4d)
     stride_order = layout.stride_order
     physical_5d = tuple(logical_5d[i] for i in stride_order)

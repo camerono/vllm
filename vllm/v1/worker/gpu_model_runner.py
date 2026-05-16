@@ -115,7 +115,6 @@ from vllm.utils.mem_utils import DeviceMemoryProfiler, format_gib
 from vllm.utils.nvtx_pytorch_hooks import PytHooks
 from vllm.utils.platform_utils import is_pin_memory_available, num_compute_units
 from vllm.utils.torch_utils import (
-    get_dtype_size,
     is_quantized_kv_cache,
     kv_cache_dtype_str_to_dtype,
 )
@@ -148,11 +147,9 @@ from vllm.v1.kv_cache_interface import (
     KVCacheLayout,
     KVCacheSpec,
     MambaSpec,
-    MLAAttentionSpec,
-    SlidingWindowMLASpec,
     SlidingWindowSpec,
     UniformTypeKVCacheSpecs,
-    compute_kv_cache_shape,
+    reshape_kv_cache,
 )
 from vllm.v1.outputs import (
     EMPTY_MODEL_RUNNER_OUTPUT,
@@ -6720,67 +6717,30 @@ class GPUModelRunner(
                 if layer_name in self.runner_only_attn_layers:
                     continue
                 raw_tensor = kv_cache_raw_tensors[layer_name]
-                assert raw_tensor.numel() % kv_cache_spec.page_size_bytes == 0
                 num_blocks = raw_tensor.numel() // kv_cache_spec.page_size_bytes
+
                 if isinstance(kv_cache_spec, AttentionSpec):
                     num_blocks_per_kv_block = (
                         kv_cache_spec.block_size // kernel_block_size
                     )
                     kernel_num_blocks = num_blocks * num_blocks_per_kv_block
-
-                    # For MLA with compression, storage_block_size != block_size
                     if kv_cache_spec.storage_block_size != kv_cache_spec.block_size:
                         shape_block_size = kv_cache_spec.storage_block_size
                     else:
                         shape_block_size = kernel_block_size
-
-                    kv_cache_shape = compute_kv_cache_shape(
-                        kv_cache_spec,
-                        kernel_num_blocks,
-                        shape_block_size,
-                    )
-                    dtype = kv_cache_spec.dtype
-                    kv_cache_stride_order = layout.layer_stride_order
-                    kv_cache_shape = tuple(
-                        kv_cache_shape[i] for i in kv_cache_stride_order
-                    )
-                    # Maintain original KV shape view.
-                    inv_order = [
-                        kv_cache_stride_order.index(i)
-                        for i in range(len(kv_cache_stride_order))
-                    ]
-
-                    raw_tensor = kv_cache_raw_tensors[layer_name].view(dtype)
-                    if kv_cache_spec.page_size_padded is not None:
-                        # Use strided view to handle page_size_bytes that
-                        # include alignment padding.
-                        dtype_size = get_dtype_size(dtype)
-                        page_stride = kv_cache_spec.page_size_bytes // dtype_size
-                        strides = list(torch.empty(kv_cache_shape).stride())
-                        strides[inv_order[0]] = page_stride
-                        kv_cache = torch.as_strided(
-                            raw_tensor,
-                            size=kv_cache_shape,
-                            stride=tuple(strides),
-                        )
-                    else:
-                        # No padding — safe to use a contiguous view.
-                        kv_cache = raw_tensor.view(kv_cache_shape)
-                    kv_tensor_final = kv_cache.permute(*inv_order)
-                    # Squeeze H dim for headless specs (MLA) — backends
-                    # treat the latent as a flat (B, N, C) tensor.
-                    # Do NOT squeeze for standard MQA (num_kv_heads=1);
-                    # FlashAttention still needs the 4D shape.
-                    if isinstance(
-                        kv_cache_spec, (MLAAttentionSpec, SlidingWindowMLASpec)
-                    ):
-                        kv_tensor_final = kv_tensor_final.squeeze(-2)
-                    kv_caches[layer_name] = kv_tensor_final
-
-                elif isinstance(kv_cache_spec, MambaSpec):
-                    kv_caches[layer_name] = kv_cache_raw_tensors[layer_name]
                 else:
-                    raise NotImplementedError
+                    kernel_num_blocks = num_blocks
+                    shape_block_size = None
+
+                views = reshape_kv_cache(
+                    raw_tensor,
+                    kv_cache_spec,
+                    kernel_num_blocks,
+                    num_layer_slots=1,
+                    layout=layout,
+                    block_size=shape_block_size,
+                )
+                kv_caches[layer_name] = views[0]
 
         return kv_caches
 
