@@ -141,32 +141,12 @@ class OffloadingConnectorWorker:
                     unpadded_page_size_bytes[layer_name] = page_size_bytes[layer_name]
 
                 elif isinstance(layer_kv_cache_spec, MambaSpec):
-                    state_tensors = kv_caches[layer_name]
-                    assert isinstance(state_tensors, list)
-
-                    # Re-construct the raw (num_blocks, page_size) tensor
-                    # from the first state tensor.
-                    assert len(state_tensors) > 0
-                    first_state_tensor = state_tensors[0]
-                    st = first_state_tensor.untyped_storage()
-                    st_offset = (
-                        first_state_tensor.storage_offset()
-                        * first_state_tensor.element_size()
-                    )
+                    raw = kv_caches[layer_name]
+                    assert isinstance(raw, torch.Tensor)
                     page = layer_kv_cache_spec.page_size_bytes
-                    tensor = (
-                        torch.tensor(
-                            [],
-                            dtype=torch.int8,
-                            device=first_state_tensor.device,
-                        )
-                        .set_(st)
-                        .view(-1)[st_offset : st_offset + num_blocks * page]
-                        .view(num_blocks, page)
-                    )
-                    tensors_per_block[layer_name] = (tensor,)
+                    tensors_per_block[layer_name] = (raw.view(num_blocks, page),)
 
-                    page_size_bytes[layer_name] = layer_kv_cache_spec.page_size_bytes
+                    page_size_bytes[layer_name] = page
                     unpadded_page_size_bytes[layer_name] = replace(
                         layer_kv_cache_spec, page_size_padded=None
                     ).page_size_bytes
